@@ -321,6 +321,32 @@ class ApiClient {
     const { data } = await this.client.get('/users/patients', { params: search ? { search } : undefined });
     return data;
   }
+
+  // Notifications
+  async getNotifications() {
+    const { data } = await this.client.get('/notifications');
+    return data as {
+      items: Array<{
+        id: string;
+        title: string;
+        message: string;
+        link?: string | null;
+        readAt?: string | null;
+        createdAt: string;
+      }>;
+      unreadCount: number;
+    };
+  }
+
+  async markNotificationRead(id: string) {
+    const { data } = await this.client.patch(`/notifications/${id}/read`);
+    return data;
+  }
+
+  async markAllNotificationsRead() {
+    const { data } = await this.client.patch('/notifications/read-all');
+    return data;
+  }
 }
 
 export const api = new ApiClient();

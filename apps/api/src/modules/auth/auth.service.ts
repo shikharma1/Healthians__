@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, ConflictException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, ConflictException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { User } from '@prisma/client';
@@ -7,6 +7,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import * as bcrypt from 'bcrypt';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { NotificationsService } from '../notifications/notifications.service';
+import { RedisService } from '../../redis/redis.service';
 
 @Injectable()
 export class AuthService {
@@ -14,6 +16,8 @@ export class AuthService {
     private prisma: PrismaService,
     private jwtService: JwtService,
     private configService: ConfigService,
+    @Optional() private notifications?: NotificationsService,
+    @Optional() private redis?: RedisService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -34,6 +38,7 @@ export class AuthService {
     });
 
     const tokens = await this.generateTokens(user.id, user.email, user.role);
+    void this.notifications?.sendWelcomeEmail(user.email, user.name, user.id);
     return { user: this.sanitizeUser(user), ...tokens };
   }
 
@@ -90,9 +95,22 @@ export class AuthService {
     return this.generateTokens(user.id, user.email, user.role);
   }
 
-  async logout(token?: string) {
-    if (token) {
-      await this.prisma.refreshToken.deleteMany({ where: { token } });
+  async logout(refreshToken?: string, accessToken?: string) {
+    if (refreshToken) {
+      await this.prisma.refreshToken.deleteMany({ where: { token: refreshToken } });
+    }
+    if (accessToken && this.redis) {
+      try {
+        const decoded = this.jwtService.decode(accessToken) as { jti?: string; exp?: number } | null;
+        if (decoded?.jti) {
+          const remaining = decoded.exp
+            ? Math.max(60, decoded.exp - Math.floor(Date.now() / 1000))
+            : 900;
+          await this.redis.revokeJti(decoded.jti, remaining);
+        }
+      } catch {
+        // Ignore malformed tokens during logout
+      }
     }
     return { success: true };
   }

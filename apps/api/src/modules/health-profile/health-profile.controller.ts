@@ -13,6 +13,7 @@ import { HealthProfileService } from './health-profile.service';
 import { CreateHealthProfileDto, VerifyPinDto } from './dto/create-health-profile.dto';
 import { LifeStageWizardDto } from './dto/life-stage-wizard.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RateLimitGuard } from '../../common/guards/rate-limit.guard';
 
 @ApiTags('health-profile')
 @Controller('health-profile')
@@ -37,6 +38,7 @@ export class HealthProfileController {
   }
 
   @Post('verify-pin')
+  @UseGuards(RateLimitGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Verify privacy PIN for viewing sensitive reports' })
   async verifyPin(@Request() req: { user: { id: string } }, @Body() dto: VerifyPinDto) {

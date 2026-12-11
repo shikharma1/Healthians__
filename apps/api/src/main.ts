@@ -37,6 +37,7 @@ async function bootstrap() {
     .addTag('reports', 'Lab interpretation reports')
     .addTag('clinical-orders', 'Provider-mediated clinical orders')
     .addTag('users', 'User and patient lookups')
+    .addTag('notifications', 'Email notifications')
     .build();
 
   const document = SwaggerModule.createDocument(app, config);

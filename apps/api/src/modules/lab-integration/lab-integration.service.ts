@@ -3,18 +3,21 @@ import {
   NotFoundException,
   ForbiddenException,
   UnauthorizedException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { LabInterpretationDto } from './dto/lab-interpretation.dto';
 import { createHmac, timingSafeEqual } from 'crypto';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class LabIntegrationService {
   constructor(
     private prisma: PrismaService,
     private configService: ConfigService,
+    @Optional() private notifications?: NotificationsService,
   ) {}
 
   async receiveInterpretation(dto: LabInterpretationDto, signature?: string, rawBody?: Buffer) {
@@ -34,7 +37,19 @@ export class LabIntegrationService {
       }
     }
 
-    const booking = await this.prisma.booking.findUnique({ where: { id: dto.bookingId } });
+    const booking = await this.prisma.booking.findUnique({
+      where: { id: dto.bookingId },
+      include: {
+        pkg: { select: { name: true, isSensitive: true } },
+        user: {
+          select: {
+            email: true,
+            name: true,
+            healthProfile: { select: { privacyFlags: true } },
+          },
+        },
+      },
+    });
     if (!booking) {
       throw new NotFoundException(`Booking ${dto.bookingId} not found`);
     }
@@ -57,6 +72,19 @@ export class LabIntegrationService {
       where: { id: dto.bookingId },
       data: { status: 'COMPLETED' },
     });
+
+    if (booking.user?.email) {
+      const flags = (booking.user.healthProfile?.privacyFlags as { privateResults?: boolean } | null) || {};
+      void this.notifications?.sendReportReadyEmail({
+        userId: booking.userId,
+        to: booking.user.email,
+        name: booking.user.name,
+        bookingId: dto.bookingId,
+        packageName: booking.pkg?.name || 'Diagnostic Panel',
+        isSensitive: booking.pkg?.isSensitive,
+        privateResults: flags.privateResults,
+      });
+    }
 
     return interpretation;
   }

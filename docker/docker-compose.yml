@@ -42,7 +42,7 @@ services:
       LAB_API_KEY: lab-dev-key-change-in-production
       PORT: 3001
       FRONTEND_URL: http://localhost:3000
-      NODE_ENV: development
+      NODE_ENV: production
     ports:
       - "3001:3001"
     depends_on:
@@ -50,28 +50,22 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    volumes:
-      - ../apps/api:/app
-      - /app/node_modules
 
   web:
     build:
       context: ..
       dockerfile: docker/Dockerfile.web
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:3001/api/v1
     container_name: healthians-web
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:3001/api/v1
-      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: your-clerk-publishable-key
-      CLERK_SECRET_KEY: your-clerk-secret-key
-      NODE_ENV: development
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      NODE_ENV: production
     ports:
       - "3000:3000"
     depends_on:
       - api
-    volumes:
-      - ../apps/web:/app
-      - /app/node_modules
-      - /app/.next
 
 volumes:
   postgres_data:

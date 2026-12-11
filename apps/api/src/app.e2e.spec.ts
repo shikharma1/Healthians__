@@ -39,6 +39,7 @@ describe('Healthians API HTTP Integration Tests', () => {
   const bookings: any[] = [];
   const clinicalOrders: any[] = [];
   const interpretations: any[] = [];
+  const notifications: any[] = [];
 
   let seq = 1;
   const nextId = (prefix: string) => `${prefix}_${seq++}`;
@@ -201,6 +202,35 @@ describe('Healthians API HTTP Integration Tests', () => {
         return created;
       }),
       findMany: jest.fn(async () => interpretations),
+    },
+    notification: {
+      create: jest.fn(async ({ data }: any) => {
+        const n = { id: nextId('notif'), readAt: null, createdAt: new Date(), ...data };
+        notifications.push(n);
+        return n;
+      }),
+      findMany: jest.fn(async ({ where }: any) => notifications.filter((n) => n.userId === where.userId)),
+      count: jest.fn(async ({ where }: any) =>
+        notifications.filter((n) => n.userId === where.userId && (where.readAt === null ? n.readAt === null : true)).length,
+      ),
+      findFirst: jest.fn(async ({ where }: any) =>
+        notifications.find((n) => n.id === where.id && n.userId === where.userId) || null,
+      ),
+      update: jest.fn(async ({ where, data }: any) => {
+        const idx = notifications.findIndex((n) => n.id === where.id);
+        notifications[idx] = { ...notifications[idx], ...data };
+        return notifications[idx];
+      }),
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        let count = 0;
+        notifications.forEach((n, idx) => {
+          if (n.userId === where.userId && n.readAt === null) {
+            notifications[idx] = { ...n, ...data };
+            count++;
+          }
+        });
+        return { count };
+      }),
     },
   };
 
@@ -461,6 +491,25 @@ describe('Healthians API HTTP Integration Tests', () => {
 
     await request(server).get('/api/v1/packages').expect(200);
     await request(server).get('/api/v1/packages/womens-health').expect(200);
+    await request(server)
+      .post('/api/v1/notifications/test')
+      .set('Authorization', `Bearer ${patientToken}`)
+      .expect(200)
+      .expect(({ body }: { body: { sent: boolean } }) => expect(body.sent).toBe(true));
+
+    await request(server)
+      .get('/api/v1/notifications')
+      .set('Authorization', `Bearer ${patientToken}`)
+      .expect(200)
+      .expect(({ body }: { body: { items: any[]; unreadCount: number } }) => {
+        expect(body.items.length).toBeGreaterThan(0);
+        expect(body.unreadCount).toBeGreaterThan(0);
+      });
+
+    await request(server)
+      .patch('/api/v1/notifications/read-all')
+      .set('Authorization', `Bearer ${patientToken}`)
+      .expect(200);
 
     const pdfRes = await request(server)
       .get(`/api/v1/reports/${bookingId}/download`)
@@ -468,5 +517,17 @@ describe('Healthians API HTTP Integration Tests', () => {
       .expect(200);
     expect(pdfRes.headers['content-type']).toContain('application/pdf');
     expect(Buffer.isBuffer(pdfRes.body) ? pdfRes.body.toString('utf8') : String(pdfRes.text)).toContain('%PDF-1.4');
+
+    // Instant access-token revocation on logout
+    await request(server)
+      .post('/api/v1/auth/logout')
+      .set('Authorization', `Bearer ${patientToken}`)
+      .send({ refreshToken: rotatedRes.body.refreshToken })
+      .expect(200);
+
+    await request(server)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${patientToken}`)
+      .expect(401);
   });
 });

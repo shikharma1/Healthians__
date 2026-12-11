@@ -9,7 +9,8 @@ import { Button } from '@healthians/ui';
 import { Avatar } from '@healthians/ui';
 import { Separator } from '@healthians/ui';
 import { Badge } from '@healthians/ui';
-import { LayoutDashboard, Users, FileText, Settings, LogOut, Menu, X, Bell } from 'lucide-react';
+import { LayoutDashboard, Users, FileText, Settings, LogOut, Menu, X } from 'lucide-react';
+import { NotificationBell } from '@/components/NotificationBell';
 
 const providerNavigation = [
   { name: 'Dashboard', href: '/provider', icon: LayoutDashboard },
@@ -80,7 +81,7 @@ export function ProviderLayout({ children, provider, onLogout }: ProviderLayoutP
           <button className="lg:hidden p-2 rounded-md hover:bg-surface-tertiary" onClick={() => setSidebarOpen(true)} aria-label="Open menu" aria-expanded={sidebarOpen}><Menu className="h-5 w-5" /></button>
           <div className="flex-1" />
           <div className="flex items-center gap-4">
-            <Link href="/provider/orders" className="relative p-2 rounded-full hover:bg-surface-tertiary" aria-label="Notifications"><Bell className="h-5 w-5 text-text-secondary" /></Link>
+            <NotificationBell />
             {provider && <div className="flex items-center gap-3"><Avatar src={provider.avatar} fallback={provider.name} size="sm" /></div>}
           </div>
         </header>

@@ -4,7 +4,9 @@ import {
   ExecutionContext,
   HttpException,
   HttpStatus,
+  Optional,
 } from '@nestjs/common';
+import { RedisService } from '../../redis/redis.service';
 
 interface RateEntry {
   count: number;
@@ -12,23 +14,36 @@ interface RateEntry {
 }
 
 /**
- * Lightweight in-memory sliding window rate limiter for sensitive endpoints.
+ * Redis-backed sliding window rate limiter with automatic in-memory fallback.
  */
 @Injectable()
 export class RateLimitGuard implements CanActivate {
   private readonly store = new Map<string, RateEntry>();
-  private readonly windowMs = 60_000;
+  private readonly windowSeconds = 60;
   private readonly maxRequests = 20;
 
-  canActivate(context: ExecutionContext): boolean {
+  constructor(@Optional() private readonly redis?: RedisService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest();
     const ip = req.ip || req.headers['x-forwarded-for'] || 'unknown';
-    const key = `${ip}:${req.path || ''}`;
-    const now = Date.now();
+    const key = `ratelimit:${ip}:${req.path || ''}`;
 
+    if (this.redis) {
+      const count = await this.redis.incrementWithTtl(key, this.windowSeconds);
+      if (count > this.maxRequests) {
+        throw new HttpException(
+          'Too many requests, please try again later',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      return true;
+    }
+
+    const now = Date.now();
     const current = this.store.get(key);
     if (!current || current.resetAt <= now) {
-      this.store.set(key, { count: 1, resetAt: now + this.windowMs });
+      this.store.set(key, { count: 1, resetAt: now + this.windowSeconds * 1000 });
       if (this.store.size > 1000) {
         this.cleanup(now);
       }
@@ -36,7 +51,10 @@ export class RateLimitGuard implements CanActivate {
     }
 
     if (current.count >= this.maxRequests) {
-      throw new HttpException('Too many requests, please try again later', HttpStatus.TOO_MANY_REQUESTS);
+      throw new HttpException(
+        'Too many requests, please try again later',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     }
 
     current.count += 1;

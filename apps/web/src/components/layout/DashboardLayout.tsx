@@ -8,7 +8,8 @@ import { cn } from '@/lib/utils';
 import { Button } from '@healthians/ui';
 import { Avatar } from '@healthians/ui';
 import { Separator } from '@healthians/ui';
-import { Home, Calendar, FileText, Settings, Users, Heart, LogOut, Menu, X, Bell } from 'lucide-react';
+import { Home, Calendar, FileText, Settings, Users, Heart, LogOut, Menu, X } from 'lucide-react';
+import { NotificationBell } from '@/components/NotificationBell';
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: Home },
@@ -127,9 +128,7 @@ export function DashboardLayout({ children, user, onLogout }: DashboardLayoutPro
           <div className="flex-1" />
 
           <div className="flex items-center gap-4">
-            <Link href="/dashboard/bookings" className="relative p-2 rounded-full hover:bg-surface-tertiary transition-colors" aria-label="Notifications">
-              <Bell className="h-5 w-5 text-text-secondary" />
-            </Link>
+            <NotificationBell />
 
             {user && (
               <div className="flex items-center gap-3">

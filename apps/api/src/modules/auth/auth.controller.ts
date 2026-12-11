@@ -51,9 +51,14 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Logout and revoke refresh token' })
-  async logout(@Body() body?: { refreshToken?: string }) {
-    return this.service.logout(body?.refreshToken);
+  @ApiOperation({ summary: 'Logout and revoke refresh & access tokens' })
+  async logout(
+    @Request() req: { headers: { authorization?: string } },
+    @Body() body?: { refreshToken?: string },
+  ) {
+    const authHeader = req.headers.authorization;
+    const accessToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7) : undefined;
+    return this.service.logout(body?.refreshToken, accessToken);
   }
 
   @Get('me')

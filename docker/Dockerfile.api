@@ -1,14 +1,22 @@
 FROM node:20-alpine
 
+RUN corepack enable
+
 WORKDIR /app
 
-COPY package*.json ./
-COPY pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json ./apps/api/package.json
+COPY apps/web/package.json ./apps/web/package.json
+COPY packages/ui/package.json ./packages/ui/package.json
+COPY packages/shared-types/package.json ./packages/shared-types/package.json
 
-RUN npm install -g pnpm && pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile
 
-COPY . .
+COPY prisma ./prisma
+COPY apps/api ./apps/api
+
+RUN pnpm --filter @healthians/api db:generate && pnpm --filter @healthians/api build
 
 EXPOSE 3001
 
-CMD ["pnpm", "start:dev"]
+CMD ["pnpm", "--filter", "@healthians/api", "start:prod"]

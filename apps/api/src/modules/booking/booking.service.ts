@@ -3,9 +3,11 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { CreateBookingDto, ConfirmPaymentDto } from './dto/create-booking.dto';
 import { CalculateCycleDayDto } from './dto/calculate-cycle-day.dto';
 import {
@@ -19,7 +21,10 @@ import {
 
 @Injectable()
 export class BookingService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private notifications?: NotificationsService,
+  ) {}
 
   async createBooking(userId: string, dto: CreateBookingDto) {
     const pkg = await this.prisma.testPackage.findUnique({ where: { code: dto.packageCode } });
@@ -72,7 +77,7 @@ export class BookingService {
     const slotNote = dto.preferredTimeSlot ? `Time slot: ${dto.preferredTimeSlot}` : null;
     const combinedNotes = [dto.notes?.trim(), slotNote].filter(Boolean).join('\n') || null;
 
-    return this.prisma.booking.create({
+    const booking = await this.prisma.booking.create({
       data: {
         userId,
         packageId: pkg.id,
@@ -85,8 +90,24 @@ export class BookingService {
         healthProfileId: profile?.id,
         notes: combinedNotes,
       },
-      include: { pkg: true, address: true },
+      include: { pkg: true, address: true, user: { select: { email: true, name: true } } },
     });
+
+    if (booking.user?.email) {
+      void this.notifications?.sendBookingConfirmationEmail({
+        userId,
+        to: booking.user.email,
+        name: booking.user.name,
+        bookingId: booking.id,
+        packageName: pkg.name,
+        scheduledAt: booking.scheduledAt,
+        isSensitive: pkg.isSensitive,
+        requiresFasting: pkg.requiresFasting,
+        paid: false,
+      });
+    }
+
+    return booking;
   }
 
   async getBooking(id: string, userId: string) {
@@ -112,11 +133,22 @@ export class BookingService {
     if (['COMPLETED', 'CANCELLED'].includes(booking.status)) {
       throw new BadRequestException('Cannot cancel this booking');
     }
-    return this.prisma.booking.update({
+    const cancelled = await this.prisma.booking.update({
       where: { id },
       data: { status: 'CANCELLED' },
-      include: { pkg: true },
+      include: { pkg: true, user: { select: { email: true, name: true } } },
     });
+
+    if (cancelled.user?.email) {
+      void this.notifications?.sendBookingCancelledEmail({
+        userId,
+        to: cancelled.user.email,
+        name: cancelled.user.name,
+        bookingId: cancelled.id,
+      });
+    }
+
+    return cancelled;
   }
 
   async rescheduleBooking(id: string, userId: string, newDate: string, newTimeSlot: string) {
@@ -155,7 +187,7 @@ export class BookingService {
       .filter(Boolean)
       .join('\n');
 
-    return this.prisma.booking.update({
+    const updated = await this.prisma.booking.update({
       where: { id },
       data: {
         scheduledAt: new Date(newDate),
@@ -163,8 +195,21 @@ export class BookingService {
         optimalWindow,
         notes: cleanedNotes,
       },
-      include: { pkg: true, address: true },
+      include: { pkg: true, address: true, user: { select: { email: true, name: true } } },
     });
+
+    if (updated.user?.email) {
+      void this.notifications?.sendBookingRescheduledEmail({
+        userId,
+        to: updated.user.email,
+        name: updated.user.name,
+        bookingId: updated.id,
+        newDate,
+        newTimeSlot,
+      });
+    }
+
+    return updated;
   }
 
   async confirmPayment(id: string, userId: string, dto: ConfirmPaymentDto) {
@@ -190,15 +235,31 @@ export class BookingService {
       }
     }
 
-    return this.prisma.booking.update({
+    const paidBooking = await this.prisma.booking.update({
       where: { id },
       data: {
         paymentStatus: 'PAID',
         paymentId: dto.paymentId || `pay_${Date.now()}`,
         status: booking.status === 'PENDING' ? 'CONFIRMED' : booking.status,
       },
-      include: { pkg: true, address: true },
+      include: { pkg: true, address: true, user: { select: { email: true, name: true } } },
     });
+
+    if (paidBooking.user?.email) {
+      void this.notifications?.sendBookingConfirmationEmail({
+        userId,
+        to: paidBooking.user.email,
+        name: paidBooking.user.name,
+        bookingId: paidBooking.id,
+        packageName: paidBooking.pkg.name,
+        scheduledAt: paidBooking.scheduledAt,
+        isSensitive: paidBooking.pkg.isSensitive,
+        requiresFasting: paidBooking.pkg.requiresFasting,
+        paid: true,
+      });
+    }
+
+    return paidBooking;
   }
 
   async calculateCycleDay(_userId: string, dto: CalculateCycleDayDto) {

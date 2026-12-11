@@ -92,6 +92,7 @@ model User {
   addresses       Address[]
   familyMembers   FamilyMember[] @relation("FamilyOwner")
   familyLinks     FamilyMember[] @relation("FamilyMember")
+  notifications   Notification[]
 }
 
 model UserHealthProfile {
@@ -233,4 +234,18 @@ model RefreshToken {
   token     String   @unique
   expiresAt DateTime
   createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }

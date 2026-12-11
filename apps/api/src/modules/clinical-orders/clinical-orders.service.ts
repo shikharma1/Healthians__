@@ -1,11 +1,15 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, Optional } from '@nestjs/common';
 import { OrderStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateClinicalOrderDto } from './dto/create-clinical-order.dto';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class ClinicalOrdersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private notifications?: NotificationsService,
+  ) {}
 
   async createOrder(providerId: string, dto: CreateClinicalOrderDto) {
     const [patient, pkg] = await Promise.all([
@@ -16,7 +20,7 @@ export class ClinicalOrdersService {
     if (!patient) throw new NotFoundException('Patient not found');
     if (!pkg) throw new NotFoundException('Test package not found');
 
-    return this.prisma.clinicalOrder.create({
+    const order = await this.prisma.clinicalOrder.create({
       data: {
         patientId: dto.patientId,
         providerId,
@@ -28,8 +32,21 @@ export class ClinicalOrdersService {
       include: {
         pkg: true,
         patient: { select: { id: true, name: true, email: true, gender: true } },
+        provider: { select: { name: true } },
       },
     });
+
+    if (order.patient?.email) {
+      void this.notifications?.sendClinicalOrderEmail({
+        userId: dto.patientId,
+        to: order.patient.email,
+        patientName: order.patient.name,
+        providerName: order.provider?.name || 'your clinician',
+        packageName: order.pkg.name,
+      });
+    }
+
+    return order;
   }
 
   async getOrders(providerId: string) {
